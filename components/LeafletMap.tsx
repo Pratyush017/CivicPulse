@@ -8,6 +8,7 @@ import "leaflet.markercluster";
 import "leaflet.markercluster/dist/MarkerCluster.css";
 import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import Dock from "./ui/Dock";
+import CardNav from "./ui/CardNav";
 
 interface Report {
   id: string;
@@ -39,7 +40,7 @@ const getMarkerColor = (report: Report, viewMode: string) => {
   return "#ef4444"; // red-500
 };
 
-export default function LeafletMap({ reports, viewMode = "active", focusCoords = null, emphasizedSeverity = null }: LeafletMapProps) {
+export default function LeafletMap({ reports: allReports, viewMode = "active", focusCoords = null, emphasizedSeverity = null }: LeafletMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<{ [key: string]: L.Marker }>({});
@@ -49,6 +50,59 @@ export default function LeafletMap({ reports, viewMode = "active", focusCoords =
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [tourActive, setTourActive] = useState(false);
   const tourIndexRef = useRef(0);
+  
+  // Time-Lapse State
+  const [timeLapseActive, setTimeLapseActive] = useState(false);
+  const [currentTime, setCurrentTime] = useState<number>(Date.now());
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  // Calculate min and max times
+  const timeRange = useMemo(() => {
+    if (allReports.length === 0) return { min: Date.now(), max: Date.now() };
+    const times = allReports.map(r => new Date(r.created_at).getTime()).filter(t => !isNaN(t));
+    if (times.length === 0) return { min: Date.now(), max: Date.now() };
+    const min = Math.min(...times);
+    const max = Math.max(...times);
+    return { min, max: max === min ? max + 1000 : max };
+  }, [allReports]);
+
+  // When time lapse activates, set current time to min
+  useEffect(() => {
+    if (timeLapseActive) {
+      setCurrentTime(timeRange.min);
+      setIsPlaying(true);
+    } else {
+      setIsPlaying(false);
+    }
+  }, [timeLapseActive, timeRange.min]);
+
+  // Playback loop
+  useEffect(() => {
+    if (!isPlaying || !timeLapseActive) return;
+    
+    const durationMs = 8000; // 8 seconds to play through
+    const stepMs = 50; 
+    const totalRange = timeRange.max - timeRange.min;
+    const increment = (totalRange / durationMs) * stepMs;
+
+    const interval = setInterval(() => {
+      setCurrentTime(prev => {
+        const next = prev + increment;
+        if (next >= timeRange.max) {
+          setIsPlaying(false);
+          return timeRange.max;
+        }
+        return next;
+      });
+    }, stepMs);
+
+    return () => clearInterval(interval);
+  }, [isPlaying, timeLapseActive, timeRange]);
+
+  const reports = useMemo(() => {
+    if (!timeLapseActive) return allReports;
+    return allReports.filter(r => new Date(r.created_at).getTime() <= currentTime);
+  }, [allReports, timeLapseActive, currentTime]);
 
   // Compute the default center for when there are no reports
   const defaultCenter = useMemo<[number, number]>(() => [12.9716, 79.1595], []);
@@ -197,25 +251,11 @@ export default function LeafletMap({ reports, viewMode = "active", focusCoords =
         iconAnchor: [15, 30],
       });
 
-      if (markersRef.current[report.id]) {
-        // Remove old marker and re-create to update icon color/clustering
-        if (markerClusterGroupRef.current) {
-          markerClusterGroupRef.current.removeLayer(markersRef.current[report.id]);
-        }
-        markersRef.current[report.id].remove(); // ensure removed from map if added directly
-        delete markersRef.current[report.id];
-      }
-
       const statusLabel = report.status === "Resolved"
         ? `<span style="color: #10b981; font-weight: bold;">✓ Resolved</span>`
         : `<span style="color: ${color}; font-weight: bold;">${report.category}</span>`;
-
-      const marker = L.marker([report.latitude, report.longitude], {
-        icon: customIcon,
-        zIndexOffset,
-      });
-
-      marker.bindPopup(`
+        
+      const popupContent = `
         <div style="font-family: inherit; padding: 4px;">
           <h3 style="margin: 0 0 4px 0; font-size: 15px; font-weight: 700; color: #f1f5f9; line-height: 1.3;">${report.title}</h3>
           <p style="margin: 0 0 8px 0; font-size: 12px; color: #94a3b8;">${statusLabel}</p>
@@ -226,34 +266,74 @@ export default function LeafletMap({ reports, viewMode = "active", focusCoords =
           }
           <p style="margin: 0; font-size: 13px; color: #cbd5e1; line-height: 1.5; overflow: visible;">${report.description}</p>
         </div>
-      `);
+      `;
 
-      if (isEmphasized) {
-        // Bypass clustering so the emphasized marker always pops out visibly
-        marker.addTo(map);
-      } else if (markerClusterGroupRef.current) {
-        markerClusterGroupRef.current.addLayer(marker);
-      } else {
-        marker.addTo(map);
+      let forceRecreate = false;
+      const shouldBypassCluster = isEmphasized || tourActive;
+
+      if (markersRef.current[report.id]) {
+        const wasBypassingCluster = (markersRef.current[report.id] as any)._isBypassingCluster;
+        if (shouldBypassCluster !== wasBypassingCluster) {
+          forceRecreate = true;
+        }
       }
-      markersRef.current[report.id] = marker;
 
-      marker.on("click", (e) => {
-        const latlng = e.target.getLatLng();
+      if (markersRef.current[report.id] && !forceRecreate) {
+        // Update existing marker instead of recreating it so popups stay open!
+        const existingMarker = markersRef.current[report.id];
+        existingMarker.setIcon(customIcon);
+        existingMarker.setZIndexOffset(zIndexOffset);
         
-        // Offset the center by ~150 pixels vertically to make room for the tall popup card
-        const targetPoint = map.project(latlng, map.getZoom()).subtract([0, 150]);
-        const targetLatLng = map.unproject(targetPoint, map.getZoom());
+        // Update popup content just in case status changed
+        const popup = existingMarker.getPopup();
+        if (popup) {
+          popup.setContent(popupContent);
+        }
+      } else {
+        // Cleanup old marker if we are force-recreating
+        if (markersRef.current[report.id]) {
+          const old = markersRef.current[report.id];
+          if ((old as any)._isBypassingCluster) {
+            old.remove();
+          } else if (markerClusterGroupRef.current) {
+            markerClusterGroupRef.current.removeLayer(old);
+          }
+          delete markersRef.current[report.id];
+        }
 
-        // Fly to the offset coordinate smoothly
-        map.flyTo(targetLatLng, map.getZoom(), {
-          animate: true,
-          duration: 0.6,
+        // Create new marker
+        const marker = L.marker([report.latitude, report.longitude], {
+          icon: customIcon,
+          zIndexOffset,
         });
-      });
+
+        marker.bindPopup(popupContent);
+
+        if (shouldBypassCluster) {
+          // Bypass clustering so the marker always pops out visibly
+          marker.addTo(map);
+        } else if (markerClusterGroupRef.current) {
+          markerClusterGroupRef.current.addLayer(marker);
+        } else {
+          marker.addTo(map);
+        }
+        
+        (marker as any)._isBypassingCluster = shouldBypassCluster;
+        markersRef.current[report.id] = marker;
+
+        marker.on("click", (e) => {
+          const latlng = e.target.getLatLng();
+          const targetPoint = map.project(latlng, map.getZoom()).subtract([0, 150]);
+          const targetLatLng = map.unproject(targetPoint, map.getZoom());
+          map.flyTo(targetLatLng, map.getZoom(), {
+            animate: true,
+            duration: 0.6,
+          });
+        });
+      }
     });
 
-  }, [reports, viewMode, focusCoords, emphasizedSeverity]);
+  }, [reports, viewMode, focusCoords, emphasizedSeverity, tourActive]);
 
   // Dynamic re-framing on filter
   useEffect(() => {
@@ -410,47 +490,80 @@ export default function LeafletMap({ reports, viewMode = "active", focusCoords =
     <div className="relative w-full h-full">
       <div ref={mapContainerRef} className="w-full h-full z-0" style={{ backgroundColor: "#0a0a0a" }} />
       
-      {/* Dedicated Map Controls Dock */}
-      <div className="fixed bottom-[130px] left-1/2 -translate-x-1/2 md:absolute md:top-4 md:right-4 md:bottom-auto md:left-auto md:translate-x-0 z-[400] flex items-center gap-1 p-1.5 rounded-full bg-slate-950/80 backdrop-blur-xl border border-slate-800 shadow-2xl">
-        {/* Tour Toggle Button */}
-        <button
-          onClick={() => {
-            setTourActive(!tourActive);
-            if (!tourActive) tourIndexRef.current = 0; // reset tour on start
-          }}
-          className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold tracking-wide uppercase transition-all ${
-            tourActive 
-              ? "bg-emerald-500/20 text-emerald-400 shadow-[inset_0_0_12px_rgba(16,185,129,0.2)]" 
-              : "text-slate-400 hover:bg-slate-800 hover:text-white"
-          }`}
-        >
-          <span className="relative flex h-2 w-2">
-            {tourActive && <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>}
-            <span className={`relative inline-flex rounded-full h-2 w-2 ${tourActive ? 'bg-emerald-500' : 'bg-slate-600'}`}></span>
-          </span>
-          <span className="hidden sm:inline">Tour Mode</span>
-          <span className="sm:hidden">Tour</span>
-        </button>
-
-        <div className="w-[1px] h-4 bg-slate-700 mx-1"></div>
-
-        {/* Heatmap Toggle Button */}
-        <button
-          onClick={() => setShowHeatmap(!showHeatmap)}
-          className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold tracking-wide uppercase transition-all ${
-            showHeatmap 
-              ? "bg-red-500/20 text-red-400 shadow-[inset_0_0_12px_rgba(239,68,68,0.2)]" 
-              : "text-slate-400 hover:bg-slate-800 hover:text-white"
-          }`}
-        >
-          <span className="relative flex h-2 w-2">
-            {showHeatmap && <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>}
-            <span className={`relative inline-flex rounded-full h-2 w-2 ${showHeatmap ? 'bg-red-500' : 'bg-slate-600'}`}></span>
-          </span>
-          <span className="hidden sm:inline">Heatmap</span>
-          <span className="sm:hidden">Heat</span>
-        </button>
+      {/* Map Tools Nav (Replaces Map Controls Dock) */}
+      <div className="fixed bottom-[130px] right-6 md:absolute md:top-4 md:right-4 md:bottom-auto md:left-auto md:translate-x-0 z-[400]">
+        <CardNav
+          items={[
+            {
+              label: "Map Features",
+              bgColor: "#0f172a", // slate-900
+              textColor: "#f8fafc", // slate-50
+              links: [
+                { 
+                  label: "Tour Mode", 
+                  ariaLabel: "Toggle Tour Mode", 
+                  isActive: tourActive,
+                  onClick: () => {
+                    setTourActive(!tourActive);
+                    if (!tourActive) tourIndexRef.current = 0;
+                  }
+                },
+                { 
+                  label: "Heatmap", 
+                  ariaLabel: "Toggle Heatmap", 
+                  isActive: showHeatmap,
+                  onClick: () => setShowHeatmap(!showHeatmap) 
+                },
+                { 
+                  label: "Time-Lapse", 
+                  ariaLabel: "Toggle Time Lapse", 
+                  isActive: timeLapseActive,
+                  onClick: () => setTimeLapseActive(!timeLapseActive) 
+                }
+              ]
+            }
+          ]}
+          buttonBgColor="#10b981" // emerald-500
+          buttonTextColor="#020617" // slate-950
+        />
       </div>
+
+      {/* Time Lapse Player Panel */}
+      {timeLapseActive && (
+        <div className="absolute top-6 left-1/2 -translate-x-1/2 z-[400] w-[90%] max-w-md p-4 rounded-2xl bg-slate-950/80 backdrop-blur-xl border border-indigo-500/30 shadow-[0_0_30px_rgba(99,102,241,0.2)] flex flex-col gap-3 transition-all">
+          <div className="flex justify-between items-center px-1">
+            <span className="text-xs font-bold text-indigo-400 uppercase tracking-widest">Time-Lapse</span>
+            <span className="text-sm font-mono font-medium text-slate-200">
+              {new Date(currentTime).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+            </span>
+          </div>
+          
+          <div className="flex items-center gap-3">
+            <button 
+              onClick={() => setIsPlaying(!isPlaying)}
+              className="shrink-0 flex items-center justify-center w-8 h-8 rounded-full bg-indigo-500/20 text-indigo-400 hover:bg-indigo-500/40 transition-colors"
+            >
+              {isPlaying ? (
+                <span className="w-3 h-3 bg-current rounded-sm"></span>
+              ) : (
+                <svg className="w-4 h-4 ml-1" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              )}
+            </button>
+            
+            <input 
+              type="range"
+              min={timeRange.min}
+              max={timeRange.max}
+              value={currentTime}
+              onChange={(e) => {
+                 setCurrentTime(Number(e.target.value));
+                 setIsPlaying(false);
+              }}
+              className="w-full accent-indigo-500 bg-slate-800 h-2 rounded-full appearance-none cursor-pointer"
+            />
+          </div>
+        </div>
+      )}
       
       {/* Inject ping animation keyframes style tag */}
       <style>{`
