@@ -269,7 +269,7 @@ export default function LeafletMap({ reports: allReports, viewMode = "active", f
       `;
 
       let forceRecreate = false;
-      const shouldBypassCluster = isEmphasized || tourActive;
+      const shouldBypassCluster = isEmphasized || tourActive || timeLapseActive;
 
       if (markersRef.current[report.id]) {
         const wasBypassingCluster = (markersRef.current[report.id] as any)._isBypassingCluster;
@@ -333,7 +333,7 @@ export default function LeafletMap({ reports: allReports, viewMode = "active", f
       }
     });
 
-  }, [reports, viewMode, focusCoords, emphasizedSeverity, tourActive]);
+  }, [reports, viewMode, focusCoords, emphasizedSeverity, tourActive, timeLapseActive]);
 
   // Dynamic re-framing on filter
   useEffect(() => {
