@@ -139,6 +139,7 @@ export default function LeafletMap({ reports, viewMode = "active", focusCoords =
         if (markerClusterGroupRef.current) {
           markerClusterGroupRef.current.removeLayer(markersRef.current[id]);
         }
+        markersRef.current[id].remove(); // ensure removed from map if added directly
         delete markersRef.current[id];
       }
     });
@@ -197,10 +198,11 @@ export default function LeafletMap({ reports, viewMode = "active", focusCoords =
       });
 
       if (markersRef.current[report.id]) {
-        // Remove old marker and re-create to update icon color
+        // Remove old marker and re-create to update icon color/clustering
         if (markerClusterGroupRef.current) {
           markerClusterGroupRef.current.removeLayer(markersRef.current[report.id]);
         }
+        markersRef.current[report.id].remove(); // ensure removed from map if added directly
         delete markersRef.current[report.id];
       }
 
@@ -226,7 +228,10 @@ export default function LeafletMap({ reports, viewMode = "active", focusCoords =
         </div>
       `);
 
-      if (markerClusterGroupRef.current) {
+      if (isEmphasized) {
+        // Bypass clustering so the emphasized marker always pops out visibly
+        marker.addTo(map);
+      } else if (markerClusterGroupRef.current) {
         markerClusterGroupRef.current.addLayer(marker);
       } else {
         marker.addTo(map);
@@ -406,7 +411,7 @@ export default function LeafletMap({ reports, viewMode = "active", focusCoords =
       <div ref={mapContainerRef} className="w-full h-full z-0" style={{ backgroundColor: "#0a0a0a" }} />
       
       {/* Dedicated Map Controls Dock */}
-      <div className="fixed bottom-[130px] md:absolute md:bottom-8 left-1/2 -translate-x-1/2 z-[400] flex items-center gap-1 p-1.5 rounded-full bg-slate-950/80 backdrop-blur-xl border border-slate-800 shadow-2xl">
+      <div className="fixed bottom-[130px] left-1/2 -translate-x-1/2 md:absolute md:top-4 md:right-4 md:bottom-auto md:left-auto md:translate-x-0 z-[400] flex items-center gap-1 p-1.5 rounded-full bg-slate-950/80 backdrop-blur-xl border border-slate-800 shadow-2xl">
         {/* Tour Toggle Button */}
         <button
           onClick={() => {
