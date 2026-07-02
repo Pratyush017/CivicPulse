@@ -406,7 +406,7 @@ export default function LeafletMap({ reports, viewMode = "active", focusCoords =
       <div ref={mapContainerRef} className="w-full h-full z-0" style={{ backgroundColor: "#0a0a0a" }} />
       
       {/* Dedicated Map Controls Dock */}
-      <div className="absolute bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-[400] flex items-center gap-1 p-1.5 rounded-full bg-slate-950/80 backdrop-blur-xl border border-slate-800 shadow-2xl">
+      <div className="fixed bottom-[130px] md:absolute md:bottom-8 left-1/2 -translate-x-1/2 z-[400] flex items-center gap-1 p-1.5 rounded-full bg-slate-950/80 backdrop-blur-xl border border-slate-800 shadow-2xl">
         {/* Tour Toggle Button */}
         <button
           onClick={() => {
