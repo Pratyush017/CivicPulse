@@ -1,58 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Type } from "@google/genai";
-import { z } from "zod";
 import { createClient } from "@/utils/supabase/server";
-import { getGeminiClient, withGeminiRetry, parseGeminiError } from "@/lib/gemini";
-
-// ---------------------------------------------------------------------------
-// 1. Zod schema — single source of truth for the Gemini response shape
-// ---------------------------------------------------------------------------
-const ReportAnalysisSchema = z.object({
-  isAuthentic: z.boolean().describe("True if authentic civic issue, false if stock photo or invalid"),
-  fraudReason: z.string().nullable().describe("Reason for rejection if isAuthentic is false"),
-  title: z.string(),
-  description: z.string(),
-  severity: z.enum(["Low", "Medium", "Critical"]),
-  category: z.string(),
-});
-
-type ReportAnalysis = z.infer<typeof ReportAnalysisSchema>;
-
-// ---------------------------------------------------------------------------
-// 2. Helper — convert Zod schema → Gemini responseSchema
-// ---------------------------------------------------------------------------
-function zodToGeminiSchema() {
-  return {
-    type: Type.OBJECT,
-    properties: {
-      isAuthentic: {
-        type: Type.BOOLEAN,
-        description: "True if the image contains a real reportable civic defect. False if it is a stock photo, screenshot, or unrelated.",
-      },
-      fraudReason: {
-        type: Type.STRING,
-        description: "If isAuthentic is false, explain why it was rejected. If true, return empty or null.",
-      },
-      category: {
-        type: Type.STRING,
-        description: "Category of the civic issue (e.g. Pothole, Graffiti, Flood).",
-      },
-      title: {
-        type: Type.STRING,
-        description: "A concise, descriptive title for the issue.",
-      },
-      description: {
-        type: Type.STRING,
-        description: "A detailed description of the issue.",
-      },
-      severity: {
-        type: Type.STRING,
-        description: "Severity of the issue: Low, Medium, or Critical",
-      },
-    },
-    required: ["isAuthentic", "title", "description", "severity", "category"],
-  };
-}
+import { analyzeCivicIssue, ReportAnalysis } from "@/lib/ai-router";
+import { parseGeminiError } from "@/lib/gemini";
 
 // ---------------------------------------------------------------------------
 // 3. POST handler
@@ -116,70 +65,23 @@ export async function POST(request: NextRequest) {
       data: { publicUrl },
     } = supabase.storage.from("issue_images").getPublicUrl(fileName);
 
-    // ---- Call Gemini 2.0 Flash with structured output ----
+    // ---- Call Multi-AI Router ----
     let parsed: ReportAnalysis;
 
-    const genAI = getGeminiClient();
-    if (!genAI) {
-      // No API key — use fallback
-      console.warn("GEMINI_API_KEY not set, using fallback classification");
-      parsed = {
-        isAuthentic: true,
-        fraudReason: null,
-        category: "Uncategorized",
-        title: `Community Issue Report — ${new Date().toLocaleDateString()}`,
-        description: "This report was submitted but could not be analyzed by AI. Manual review required.",
-        severity: "Medium",
-      };
-    } else {
-      try {
-        const response = await withGeminiRetry(() =>
-          genAI.models.generateContent({
-            model: "gemini-2.5-flash",
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    text: `You are the primary City Infrastructure Triage Gate. Determine if this image contains a reportable civic defect (e.g., pothole, graffiti). You are a digital forensics expert. You must reject this image if it appears to be a downloaded stock photo, contains watermarks, shows computer screen pixels (moiré effect), or lacks physical realism. Return ONLY a valid JSON object matching the requested schema.`,
-                  },
-                  {
-                    inlineData: {
-                      mimeType,
-                      data: buffer.toString("base64"),
-                    },
-                  },
-                ],
-              },
-            ],
-            config: {
-              responseMimeType: "application/json",
-              responseSchema: zodToGeminiSchema(),
-            },
-          })
-        );
-
-        const rawText = response.text;
-        if (!rawText) {
-          throw new Error("Gemini returned an empty response");
-        }
-
-        // Strict try/catch parsing inside the AI call block
-        parsed = ReportAnalysisSchema.parse(JSON.parse(rawText));
-      } catch (geminiError) {
-        console.error("Gemini API or Parsing failed:", geminiError);
-        const parsedError = parseGeminiError(geminiError);
+    try {
+      parsed = await analyzeCivicIssue(buffer, mimeType);
+    } catch (aiError) {
+      console.error("AI Router Analysis failed:", aiError);
+      const parsedError = parseGeminiError(aiError);
+      
+      const errorMessage = parsedError.status === 429 
+        ? parsedError.message 
+        : "AI Parsing Failed: " + parsedError.message;
         
-        // Don't prepend parsing error string if it's a rate limit issue
-        const errorMessage = parsedError.status === 429 
-          ? parsedError.message 
-          : "AI Parsing Failed: " + parsedError.message;
-          
-        return NextResponse.json(
-          { error: errorMessage },
-          { status: parsedError.status }
-        );
-      }
+      return NextResponse.json(
+        { error: errorMessage },
+        { status: parsedError.status }
+      );
     }
 
     if (!parsed.isAuthentic) {

@@ -40,9 +40,27 @@ const getMarkerColor = (report: Report, viewMode: string) => {
   return "#ef4444"; // red-500
 };
 
+type MapStyleName = "dark" | "cyberpunk" | "satellite";
+
+const MAP_TILES = {
+  dark: {
+    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+    filter: "none"
+  },
+  cyberpunk: {
+    url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+    filter: "invert(100%) hue-rotate(180deg) saturate(300%) contrast(150%) brightness(80%)"
+  },
+  satellite: {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    filter: "saturate(120%) contrast(110%)"
+  }
+};
+
 export default function LeafletMap({ reports: allReports, viewMode = "active", focusCoords = null, emphasizedSeverity = null }: LeafletMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const markersRef = useRef<{ [key: string]: L.Marker }>({});
   const heatLayerRef = useRef<any>(null); // Use any for heat layer type to avoid ts errors if incomplete types
   const markerClusterGroupRef = useRef<any>(null);
@@ -50,6 +68,7 @@ export default function LeafletMap({ reports: allReports, viewMode = "active", f
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [tourActive, setTourActive] = useState(false);
   const tourIndexRef = useRef(0);
+  const [mapStyle, setMapStyle] = useState<MapStyleName>("dark");
   
   // Time-Lapse State
   const [timeLapseActive, setTimeLapseActive] = useState(false);
@@ -116,7 +135,7 @@ export default function LeafletMap({ reports: allReports, viewMode = "active", f
       attributionControl: false,
     }).setView(defaultCenter, 14);
 
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+    tileLayerRef.current = L.tileLayer(MAP_TILES.dark.url, {
       maxZoom: 19,
     }).addTo(mapRef.current);
 
@@ -128,6 +147,18 @@ export default function LeafletMap({ reports: allReports, viewMode = "active", f
     }).addTo(mapRef.current);
 
   }, [defaultCenter]);
+
+  // Update map style tiles and CSS filters
+  useEffect(() => {
+    if (tileLayerRef.current) {
+      tileLayerRef.current.setUrl(MAP_TILES[mapStyle].url);
+      const container = tileLayerRef.current.getContainer();
+      if (container) {
+        container.style.filter = MAP_TILES[mapStyle].filter;
+        container.style.transition = "filter 0.8s ease";
+      }
+    }
+  }, [mapStyle]);
 
   // Fit bounds when reports change
   useEffect(() => {
@@ -190,10 +221,12 @@ export default function LeafletMap({ reports: allReports, viewMode = "active", f
     const currentReportIds = new Set(reports.map((r) => r.id));
     Object.keys(markersRef.current).forEach((id) => {
       if (!currentReportIds.has(id)) {
-        if (markerClusterGroupRef.current) {
-          markerClusterGroupRef.current.removeLayer(markersRef.current[id]);
+        const old = markersRef.current[id];
+        if ((old as any)._isBypassingCluster) {
+          old.remove(); // safely remove directly from map
+        } else if (markerClusterGroupRef.current) {
+          markerClusterGroupRef.current.removeLayer(old); // safely remove from cluster
         }
-        markersRef.current[id].remove(); // ensure removed from map if added directly
         delete markersRef.current[id];
       }
     });
@@ -519,6 +552,28 @@ export default function LeafletMap({ reports: allReports, viewMode = "active", f
                   ariaLabel: "Toggle Time Lapse", 
                   isActive: timeLapseActive,
                   onClick: () => setTimeLapseActive(!timeLapseActive) 
+                }
+              ]
+            },
+            {
+              label: "Map Theme",
+              bgColor: "#1e1b4b", // indigo-950
+              textColor: "#e0e7ff",
+              links: [
+                { 
+                  label: "Dark Mode", 
+                  isActive: mapStyle === "dark",
+                  onClick: () => setMapStyle("dark") 
+                },
+                { 
+                  label: "Cyberpunk", 
+                  isActive: mapStyle === "cyberpunk",
+                  onClick: () => setMapStyle("cyberpunk") 
+                },
+                { 
+                  label: "Satellite", 
+                  isActive: mapStyle === "satellite",
+                  onClick: () => setMapStyle("satellite") 
                 }
               ]
             }

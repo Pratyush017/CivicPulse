@@ -1,58 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Type } from "@google/genai";
-import { z } from "zod";
 import { createClient } from "@/utils/supabase/server";
-import { getGeminiClient, withGeminiRetry, parseGeminiError } from "@/lib/gemini";
-
-// ---------------------------------------------------------------------------
-// 1. Zod schema — Dual-Factor AI verification output
-// ---------------------------------------------------------------------------
-const VerificationSchema = z.object({
-  is_same_location: z
-    .boolean()
-    .describe(
-      "Whether Image A (original report) and Image B (verification photo) are taken at the exact same physical location."
-    ),
-  is_resolved: z
-    .boolean()
-    .describe(
-      "Whether the infrastructure issue shown in Image A appears to be visibly resolved in Image B."
-    ),
-  reasoning: z
-    .string()
-    .describe(
-      "A detailed forensic explanation of the location comparison and repair analysis, citing specific visual evidence."
-    ),
-});
-
-type VerificationResult = z.infer<typeof VerificationSchema>;
-
-// ---------------------------------------------------------------------------
-// 2. Helper — Gemini responseSchema for dual-factor verification
-// ---------------------------------------------------------------------------
-function verificationGeminiSchema() {
-  return {
-    type: Type.OBJECT,
-    properties: {
-      is_same_location: {
-        type: Type.BOOLEAN,
-        description:
-          "Whether Image A (original report) and Image B (verification photo) are taken at the exact same physical location.",
-      },
-      is_resolved: {
-        type: Type.BOOLEAN,
-        description:
-          "Whether the infrastructure issue shown in Image A appears to be visibly resolved in Image B.",
-      },
-      reasoning: {
-        type: Type.STRING,
-        description:
-          "A detailed forensic explanation of the location comparison and repair analysis, citing specific visual evidence.",
-      },
-    },
-    required: ["is_same_location", "is_resolved", "reasoning"],
-  };
-}
+import { parseGeminiError } from "@/lib/gemini";
+import { verifyRepairCompletion, VerificationResult } from "@/lib/ai-router";
 
 // ---------------------------------------------------------------------------
 // 3. Haversine formula — distance in meters between two GPS points
@@ -203,95 +152,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ---- Call Gemini for Dual-Factor AI Analysis ----
+    // ---- Call Multi-AI Router ----
     let parsed: VerificationResult;
 
-    const genAI = getGeminiClient();
-    if (!genAI) {
-      console.warn("GEMINI_API_KEY not set, using fallback verification");
-      parsed = {
-        is_same_location: false,
-        is_resolved: false,
-        reasoning: "AI verification unavailable. Manual review required.",
-      };
-    } else {
-      // Build the content parts — always include verification image,
-      // include original image if we successfully fetched it
-      const imageParts: Array<{
-        text?: string;
-        inlineData?: { mimeType: string; data: string };
-      }> = [];
-
-      const prompt = originalImageBase64
-        ? `You are a forensic city inspector for the "CivicPulse" verification platform. You are given two images.
-
-Image A (below) is the ORIGINAL reported infrastructure issue.
-Image B (after Image A) is a user's photo claiming the issue is now fixed.
-
-You must determine two things:
-1) Are Image A and Image B taken at the exact same physical location? (Check background structures, road textures, surrounding objects, landmarks, lighting angles).
-2) Is the issue shown in Image A visually resolved in Image B? (Look for evidence of repair work: fresh asphalt/concrete, new installations, cleaned areas, restored structures).
-
-Be strict — if the locations don't match, the verification is fraudulent regardless of whether the image shows a repaired area.`
-        : `You are a forensic city inspector for the "CivicPulse" verification platform.
-
-This image claims to show a repaired infrastructure issue (originally categorized as: "${report.category}" — "${report.title}").
-
-Since the original image is unavailable for comparison, focus on:
-1) Set is_same_location to true (cannot be determined without original image).
-2) Does this image show evidence that the described issue ("${report.description}") has been resolved? Look for signs of completed repair work.`;
-
-      imageParts.push({ text: prompt });
-
-      // Image A — original (if available)
-      if (originalImageBase64) {
-        imageParts.push({
-          inlineData: {
-            mimeType: originalMimeType,
-            data: originalImageBase64,
-          },
-        });
-      }
-
-      // Image B — verification photo
-      imageParts.push({
-        inlineData: {
-          mimeType: verifyMimeType,
-          data: verifyBuffer.toString("base64"),
-        },
-      });
-
-      try {
-        const response = await withGeminiRetry(() =>
-          genAI.models.generateContent({
-            model: "gemini-2.5-flash",
-            contents: [
-              {
-                role: "user",
-                parts: imageParts,
-              },
-            ],
-            config: {
-              responseMimeType: "application/json",
-              responseSchema: verificationGeminiSchema(),
-            },
-          })
-        );
-
-        const rawText = response.text;
-        if (!rawText) {
-          throw new Error("Gemini returned an empty response");
-        }
-
-        parsed = VerificationSchema.parse(JSON.parse(rawText));
-      } catch (geminiError) {
-        console.error("Gemini API failed:", geminiError);
-        const parsedError = parseGeminiError(geminiError);
-        return NextResponse.json(
-          { error: parsedError.message },
-          { status: parsedError.status }
-        );
-      }
+    try {
+      parsed = await verifyRepairCompletion(
+        originalImageBase64,
+        originalMimeType,
+        verifyBuffer,
+        verifyMimeType,
+        report.category,
+        report.title,
+        report.description
+      );
+    } catch (aiError) {
+      console.error("AI Router Verification failed:", aiError);
+      const parsedError = parseGeminiError(aiError);
+      return NextResponse.json(
+        { error: parsedError.message },
+        { status: parsedError.status }
+      );
     }
 
     // ---- Strict Approval Logic: BOTH conditions must pass ----

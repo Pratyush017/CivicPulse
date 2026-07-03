@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Map, Flame, PlaneTakeoff, Clock, Layers } from 'lucide-react';
+import { Map, Flame, PlaneTakeoff, Clock, Layers, Moon, Zap, Globe } from 'lucide-react';
 
 interface LinkItem {
   label: string;
@@ -41,6 +41,9 @@ export default function CardNav({
     if (label.includes('Heatmap')) return <Flame className={className} />;
     if (label.includes('Tour')) return <PlaneTakeoff className={className} />;
     if (label.includes('Time-Lapse')) return <Clock className={className} />;
+    if (label.includes('Dark')) return <Moon className={className} />;
+    if (label.includes('Cyberpunk')) return <Zap className={className} />;
+    if (label.includes('Satellite')) return <Globe className={className} />;
     return <Layers className={className} />;
   };
 
