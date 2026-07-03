@@ -37,6 +37,10 @@ import {
   Navigation,
   List,
   Map,
+  Sparkles,
+  TrendingUp,
+  TrendingDown,
+  Minus,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -87,7 +91,7 @@ export default function DashboardPage() {
   // --- State ---
   const [reports, setReports] = useState<Report[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<"active" | "resolved">("active");
+  const [viewMode, setViewMode] = useState<"active" | "resolved" | "insights">("active");
   const [focusedCoords, setFocusedCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const isSubmittingRef = useRef(false);
@@ -148,6 +152,12 @@ export default function DashboardPage() {
   // --- Auth State ---
   const [session, setSession] = useState<Session | null>(null);
   const supabase = createClient();
+  
+  const [insights, setInsights] = useState<{
+    summary: string;
+    trend: 'improving' | 'stable' | 'degrading';
+    top_recommendations: string[];
+  } | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -224,11 +234,16 @@ export default function DashboardPage() {
       if (res.ok) {
         const data = await res.json();
         const allReports: Report[] = data.reports ?? [];
-        // Show all reports, including resolved
         setReports(allReports);
       }
+      
+      const insightsRes = await fetch("/api/insights");
+      if (insightsRes.ok) {
+        const insightsData = await insightsRes.json();
+        setInsights(insightsData);
+      }
     } catch (err) {
-      console.error("Failed to fetch reports", err);
+      console.error("Failed to fetch data", err);
     } finally {
       setIsLoading(false);
     }
@@ -963,10 +978,10 @@ export default function DashboardPage() {
         >
             {/* ────────── LEFT COLUMN: Report Feed (35%) ────────── */}
             <motion.aside variants={itemVariants} className={`w-full md:w-[400px] lg:w-[450px] ${mobileView === 'feed' ? 'flex' : 'hidden md:flex'} h-full overflow-x-hidden z-10 bg-black flex-col border-r border-[#252d45] shadow-2xl relative`}>
-            <div className="flex items-center border-b border-[#252d45] gap-4 px-6 pt-3 pb-3">
+            <div className="flex items-center border-b border-[#252d45] gap-2 sm:gap-4 px-2 sm:px-6 pt-3 pb-3 overflow-x-auto no-scrollbar">
               <GooeyNav
-                initialActiveIndex={viewMode === 'active' ? 0 : 1}
-                onChange={(index) => setViewMode(index === 0 ? "active" : "resolved")}
+                initialActiveIndex={viewMode === 'active' ? 0 : viewMode === 'resolved' ? 1 : 2}
+                onChange={(index) => setViewMode(index === 0 ? "active" : index === 1 ? "resolved" : "insights")}
                 particleCount={6}
                 timeVariance={100}
                 colors={[173, 173, 173, 173]} // Teal-ish colors mapping if defined in CSS, else fallback
@@ -984,14 +999,67 @@ export default function DashboardPage() {
                         RESOLVED <span className="ml-1 bg-black/20 rounded-full px-2 py-0.5">{resolvedReports.length}</span>
                       </>
                     )
+                  },
+                  {
+                    label: (
+                      <>
+                        <Sparkles className="size-3 inline-block mr-1" /> INSIGHTS
+                      </>
+                    )
                   }
                 ]}
               />
             </div>
 
-            {/* Scrollable feed */}
+            {/* Content Area */}
             <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar px-4 pt-3 pb-24 space-y-3">
-              {isLoading ? (
+              {viewMode === "insights" ? (
+                /* AI Automated Insights Widget */
+                insights ? (
+                  <div className="relative rounded-[20px] overflow-hidden p-[1px] group mt-2">
+                    <div className="absolute inset-0 bg-gradient-to-r from-violet-500 via-fuchsia-500 to-cyan-500 opacity-20 group-hover:opacity-40 transition-opacity duration-500" />
+                    <div className="relative bg-[#050505] rounded-[20px] p-5 flex flex-col gap-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-0">
+                        <div className="flex items-center gap-2 text-fuchsia-400">
+                          <Sparkles className="size-5" />
+                          <span className="text-sm font-bold uppercase tracking-wider">AI City Insights</span>
+                        </div>
+                        <div className={`flex items-center w-fit gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
+                          insights.trend === 'improving' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
+                          insights.trend === 'degrading' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' :
+                          'bg-blue-500/10 text-blue-400 border border-blue-500/20'
+                        }`}>
+                          {insights.trend === 'improving' ? <TrendingUp className="size-4" /> :
+                           insights.trend === 'degrading' ? <TrendingDown className="size-4" /> :
+                           <Minus className="size-4" />}
+                          {insights.trend}
+                        </div>
+                      </div>
+                      <p className="text-base text-slate-300 leading-relaxed font-medium">
+                        {insights.summary}
+                      </p>
+                      {insights.top_recommendations?.length > 0 && (
+                        <div className="mt-2 space-y-3">
+                          <div className="text-xs font-bold text-slate-500 uppercase tracking-widest">Recommended Actions</div>
+                          <ul className="space-y-2">
+                            {insights.top_recommendations.map((rec, i) => (
+                              <li key={i} className="flex items-start gap-3 text-sm text-slate-400 bg-slate-900/50 p-3 rounded-xl border border-white/5">
+                                <span className="text-fuchsia-500/70 mt-0.5 font-bold">{i + 1}.</span>
+                                <span className="leading-tight">{rec}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-20 gap-3">
+                    <Loader2 className="size-8 animate-spin text-fuchsia-500" />
+                    <p className="text-sm text-slate-500">Analyzing city data...</p>
+                  </div>
+                )
+              ) : isLoading ? (
                 <div className="flex flex-col items-center justify-center py-20 gap-3">
                   <Loader2 className="size-8 animate-spin text-cyan-500" />
                   <p className="text-sm text-slate-500">Loading reports…</p>
@@ -1185,7 +1253,8 @@ export default function DashboardPage() {
           {/* ────────── RIGHT COLUMN: Map & Interactions (65%) ────────── */}
           <motion.section variants={itemVariants} className={`flex-1 relative ${mobileView === 'map' ? 'flex flex-col' : 'hidden md:flex'} h-full`}>
             {/* Leaflet map taking full background of right column */}
-            <LeafletMap reports={filteredReports} viewMode={viewMode} focusCoords={focusedCoords} emphasizedSeverity={emphasizedSeverity} />
+            <LeafletMap reports={filteredReports} viewMode={viewMode === "resolved" ? "resolved" : "active"} focusCoords={focusedCoords} emphasizedSeverity={emphasizedSeverity} />
+
 
             {/* Map overlay legend */}
             <div className="hidden md:flex absolute bottom-[88px] left-1/2 -translate-x-1/2 md:bottom-6 md:left-6 md:translate-x-0 w-max z-10 items-center gap-4 rounded-xl border border-slate-800 bg-slate-950/90 px-5 py-3 backdrop-blur-lg shadow-2xl transform-gpu">
@@ -1313,6 +1382,16 @@ export default function DashboardPage() {
                     <span>Uploading fake images, stock photos, or unrelated content.</span>
                   </li>
                 </ul>
+              </div>
+
+              <div className="space-y-3">
+                <h4 className="text-fuchsia-400 font-semibold text-sm uppercase tracking-wider flex items-center gap-2">
+                  <span className="size-2 rounded-full bg-fuchsia-400" />
+                  AI Insights & Analytics
+                </h4>
+                <div className="text-sm text-slate-300 leading-relaxed">
+                  Use the <span className="font-bold text-white"><Sparkles className="size-3 inline-block" /> INSIGHTS</span> tab to view automated city-wide analytics. Our AI analyzes the current active reports to provide a summary of infrastructure health and actionable recommendations for improvements.
+                </div>
               </div>
 
               <div className="space-y-3">

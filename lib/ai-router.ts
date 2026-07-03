@@ -277,3 +277,52 @@ CRITICAL: Respond with ONLY a raw JSON object:
   if (!rawText) throw new Error("Gemini returned empty response");
   return VerificationSchema.parse(JSON.parse(rawText));
 }
+
+// ---------------------------------------------------------------------------
+// Zod Schema for City Insights
+// ---------------------------------------------------------------------------
+export const CityInsightsSchema = z.object({
+  summary: z.string().describe("A 2-3 sentence summary of the current state of the city's infrastructure based on active reports."),
+  trend: z.enum(["improving", "stable", "degrading"]).describe("Overall trend based on severity and status of reports."),
+  top_recommendations: z.array(z.string()).max(3).describe("Top 2-3 actionable recommendations for city administrators."),
+});
+export type CityInsightsResult = z.infer<typeof CityInsightsSchema>;
+
+// ---------------------------------------------------------------------------
+// Task 3: Generate City Insights (Groq -> Gemini Fallback)
+// ---------------------------------------------------------------------------
+export async function generateCityInsights(reportsData: any[]): Promise<CityInsightsResult> {
+  const prompt = `You are the Chief AI Urban Planner for CivicPulse. Analyze the following recent civic infrastructure reports:\n\n${JSON.stringify(reportsData, null, 2)}\n\nGenerate a brief, actionable summary of the city's health, determine the overall trend, and provide 2-3 top recommendations for the city council.\n\nCRITICAL: Respond with ONLY a raw JSON object. No markdown. No backticks.\n{ "summary": string, "trend": "improving" | "stable" | "degrading", "top_recommendations": string[] }`;
+
+  // 1. Try Groq (Llama 3.3 70B - Best for text analysis)
+  const groq = getGroqClient();
+  if (groq) {
+    try {
+      const response = await groq.chat.completions.create({
+        model: "llama-3.3-70b-versatile",
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.2,
+      });
+      const cleaned = response.choices[0]?.message?.content?.replace(/```json\n?|```/g, "").trim() || "";
+      return CityInsightsSchema.parse(JSON.parse(cleaned));
+    } catch (e) {
+      console.warn("[AI-Router] Groq Insights failed, falling back to Gemini:", e);
+    }
+  }
+
+  // 2. Fallback to Gemini 2.5 Flash
+  const gemini = getGeminiClient();
+  if (gemini) {
+    return await withGeminiRetry(async () => {
+      const response = await gemini.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+      });
+      const text = response.text || "";
+      const cleaned = text.replace(/```json\n?|```/g, "").trim();
+      return CityInsightsSchema.parse(JSON.parse(cleaned));
+    });
+  }
+
+  throw new Error("AI insights generation failed across all providers.");
+}
