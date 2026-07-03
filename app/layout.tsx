@@ -18,6 +18,7 @@ export const metadata: Metadata = {
   title: "CivicPulse — Community Issue Tracker",
   description:
     "Report and track civic issues in your community. AI-powered classification and severity analysis.",
+  manifest: "/manifest.json",
 };
 
 import ClickSpark from "@/components/ui/ClickSpark";

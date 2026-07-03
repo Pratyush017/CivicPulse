@@ -1,0 +1,16 @@
+{
+  "name": "CivicPulse — Community Issue Tracker",
+  "short_name": "CivicPulse",
+  "description": "AI-powered civic infrastructure reporting and tracking platform.",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#0f1117",
+  "theme_color": "#0f1117",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "any",
+      "type": "image/x-icon"
+    }
+  ]
+}

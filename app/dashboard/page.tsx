@@ -66,6 +66,9 @@ import LaserFlow from "@/components/ui/LaserFlow";
 import RotatingText from "@/components/ui/RotatingText";
 import { createClient } from "@/utils/supabase/client";
 import { HeaderActions } from "@/components/ui/LoginButton";
+import localforage from "localforage";
+import { OfflineReportPayload, OFFLINE_REPORT_PREFIX } from "@/lib/offline-types";
+import { useBackgroundSync } from "@/hooks/useBackgroundSync";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -187,6 +190,12 @@ export default function DashboardPage() {
   const [showIntroOverlay, setShowIntroOverlay] = useState(true);
   const [mobileView, setMobileView] = useState<'feed' | 'map'>('feed');
   const [headerScale, setHeaderScale] = useState(0.28);
+
+  // --- Offline Sync Engine (must come after all useState declarations) ---
+  const { isSyncing, pendingCount } = useBackgroundSync(
+    setReports as (updater: (prev: unknown[]) => unknown[]) => void,
+    setToast as (toast: { message: string; type: "success" | "error" | "info" }) => void
+  );
 
   useEffect(() => {
     const handleResize = () => setHeaderScale(window.innerWidth < 640 ? 0.5 : 0.28);
@@ -334,7 +343,7 @@ export default function DashboardPage() {
     );
   };
 
-  // --- Submit report ---
+  // --- Submit report (Offline-First) ---
   const handleSubmit = async () => {
     if (isSubmittingRef.current || isUploading) return;
     if (!selectedFile) return;
@@ -362,6 +371,46 @@ export default function DashboardPage() {
         }
       }
 
+      // --- Offline-First: Cache to IndexedDB if no network ---
+      if (!navigator.onLine) {
+        const reader = new FileReader();
+        const base64 = await new Promise<string>((resolve, reject) => {
+          reader.onload = () => {
+            const result = reader.result as string;
+            // Strip the data URI prefix (e.g., "data:image/jpeg;base64,")
+            resolve(result.split(",")[1]);
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(selectedFile);
+        });
+
+        const offlinePayload: OfflineReportPayload = {
+          id: crypto.randomUUID(),
+          imageBase64: base64,
+          imageMimeType: selectedFile.type || "image/jpeg",
+          imageFileName: selectedFile.name || "photo.jpg",
+          latitude: lat,
+          longitude: lng,
+          sync_status: "pending",
+          created_at: new Date().toISOString(),
+        };
+
+        await localforage.setItem(
+          OFFLINE_REPORT_PREFIX + offlinePayload.id,
+          offlinePayload
+        );
+
+        resetForm();
+        setDialogOpen(false);
+        setToast({
+          message: "📡 Saved offline — will sync automatically when back online",
+          type: "info",
+        });
+        setReportCooldown(59);
+        return;
+      }
+
+      // --- Online: Standard submission path ---
       const formData = new FormData();
       formData.append("image", selectedFile);
       formData.append("latitude", String(lat));
@@ -783,6 +832,13 @@ export default function DashboardPage() {
 
           {/* ═══════ Report Issue Dialog ═══════ */}
           <div className="flex items-center gap-2 md:gap-3">
+            {/* Offline Sync Indicator */}
+            {(isSyncing || pendingCount > 0) && (
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-medium animate-pulse">
+                <Loader2 className="size-3 animate-spin" />
+                <span className="hidden sm:inline">{isSyncing ? "Syncing..." : `${pendingCount} pending`}</span>
+              </div>
+            )}
             <HeaderActions 
               onReportClick={() => {
                 if (session && reportCooldown === 0) {

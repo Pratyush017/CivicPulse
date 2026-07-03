@@ -15,6 +15,34 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    // ---- Gamified Rate Limiting ----
+    // 1. Fetch user's profile to check civic_points and last_submission_at
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("civic_points, last_submission_at")
+      .eq("id", user.id)
+      .single();
+
+    if (!profileError && profile) {
+      const lastSubmission = profile.last_submission_at 
+        ? new Date(profile.last_submission_at).getTime() 
+        : 0;
+      const now = Date.now();
+      const timeSinceLast = now - lastSubmission;
+
+      // Dynamic Gamified Threshold
+      // High-trust users (> 50 pts) get a 10s cooldown. Normal users get 60s.
+      const cooldownMs = profile.civic_points >= 50 ? 10000 : 60000;
+
+      if (timeSinceLast < cooldownMs) {
+        const remainingSec = Math.ceil((cooldownMs - timeSinceLast) / 1000);
+        return NextResponse.json(
+          { error: `Rate limit exceeded. Please wait ${remainingSec} seconds.` },
+          { status: 429 }
+        );
+      }
+    }
+
     // ---- Parse multipart form data ----
     const formData = await request.formData();
     const imageFile = formData.get("image") as File | null;
@@ -135,6 +163,14 @@ export async function POST(request: NextRequest) {
     });
     if (rpcError) {
       console.error("Failed to increment points:", rpcError);
+    }
+
+    // Update last_submission_at timestamp securely
+    const { error: timeError } = await supabase.rpc("update_last_submission", {
+      user_id_param: user.id,
+    });
+    if (timeError) {
+      console.error("Failed to update submission time:", timeError);
     }
 
     return NextResponse.json({ report }, { status: 201 });

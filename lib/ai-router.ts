@@ -57,7 +57,22 @@ export async function analyzeCivicIssue(imageBuffer: Buffer, mimeType: string): 
               role: "user",
               parts: [
                 {
-                  text: `You are the primary City Infrastructure Triage Gate. Determine if this image contains a reportable civic defect (e.g., pothole, graffiti). You are a digital forensics expert. You must reject this image if it appears to be a downloaded stock photo, contains watermarks, shows computer screen pixels (moiré effect), or lacks physical realism. Return ONLY a valid JSON object matching the requested schema.`,
+                  text: `You are the primary City Infrastructure Triage Gate — an extremely strict municipal inspector. Your ONLY job is to determine if this image contains a REAL, VISIBLE civic infrastructure defect.
+
+RULES FOR isAuthentic:
+- Set isAuthentic to TRUE only if the image clearly shows physical damage or a hazard to public infrastructure (e.g., pothole, cracked sidewalk, broken streetlight, graffiti on public property, illegal dumping, flooding, downed power line, damaged road sign).
+- Set isAuthentic to FALSE if the image shows ANY of the following:
+  • A normal, undamaged scene (e.g., a clean road, a building, a restaurant, a park with no issues)
+  • People, selfies, pets, food, vehicles without damage context
+  • Indoor scenes that are not public infrastructure
+  • Nature/landscape photos without civic damage
+  • Stock photos, watermarks, computer screen pixels (moiré effect)
+  • Any image where no clear infrastructure problem is visible
+
+When isAuthentic is FALSE, set fraudReason to a clear explanation (e.g., "No civic infrastructure damage detected — image shows a restaurant exterior").
+When isAuthentic is FALSE, still populate title, description, severity, and category with your best analysis, but the report WILL be rejected.
+
+Return ONLY a valid JSON object matching the requested schema.`,
                 },
                 {
                   inlineData: {
@@ -110,7 +125,19 @@ export async function analyzeCivicIssue(imageBuffer: Buffer, mimeType: string): 
         content: [
           {
             type: "text",
-            text: `You are the primary City Infrastructure Triage Gate. Determine if this image contains a reportable civic defect (e.g., pothole, graffiti, broken infrastructure, flooding, illegal dumping). You must reject this image if it appears to be a downloaded stock photo, contains watermarks, shows computer screen pixels (moiré effect), or lacks physical realism.
+            text: `You are the primary City Infrastructure Triage Gate — an extremely strict municipal inspector. Your ONLY job is to determine if this image contains a REAL, VISIBLE civic infrastructure defect.
+
+RULES FOR isAuthentic:
+- Set isAuthentic to TRUE only if the image clearly shows physical damage or a hazard to public infrastructure (e.g., pothole, cracked sidewalk, broken streetlight, graffiti on public property, illegal dumping, flooding, downed power line, damaged road sign).
+- Set isAuthentic to FALSE if the image shows ANY of the following:
+  • A normal, undamaged scene (e.g., a clean road, a building, a restaurant, a park with no issues)
+  • People, selfies, pets, food, vehicles without damage context
+  • Indoor scenes that are not public infrastructure
+  • Nature/landscape photos without civic damage
+  • Stock photos, watermarks, computer screen pixels (moiré effect)
+  • Any image where no clear infrastructure problem is visible
+
+When isAuthentic is FALSE, set fraudReason to a clear explanation.
 
 CRITICAL: Respond with ONLY a raw JSON object. No markdown, no backticks, no explanation. Just the JSON object:
 {"isAuthentic": true/false, "fraudReason": "reason or null", "title": "concise title", "description": "detailed description", "severity": "Low" or "Medium" or "Critical", "category": "e.g. Pothole, Graffiti, Flood"}`

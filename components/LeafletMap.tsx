@@ -146,6 +146,15 @@ export default function LeafletMap({ reports: allReports, viewMode = "active", f
       maxClusterRadius: 50,
     }).addTo(mapRef.current);
 
+    return () => {
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        markerClusterGroupRef.current = null;
+        tileLayerRef.current = null;
+        markersRef.current = {};
+      }
+    };
   }, [defaultCenter]);
 
   // Update map style tiles and CSS filters
