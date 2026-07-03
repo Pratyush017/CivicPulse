@@ -59,7 +59,7 @@ The app uses a dark-mode-first, flat-layered aesthetic. No heavy shadows or glow
 - **Framework**: Next.js 15+ (App Router).
 - **Styling**: Tailwind CSS + shadcn/ui.
 - **Database / Auth / Storage**: Supabase.
-- **AI Models**: Google Gemini (`gemini-2.5-flash` via `@google/genai` SDK).
+- **AI Models**: Multi-AI Routing with Google Gemini (`gemini-2.5-flash` via `@google/genai`) for core forensics, and Groq (`llama-3.3-70b-versatile` via `groq-sdk`) for lightning-fast text insights.
 - **Map Provider**: `react-leaflet` with CartoDB Dark Matter tiles.
 - **Time Parsing**: `dayjs` for relative timestamps (e.g. "2 hours ago").
 
@@ -115,7 +115,13 @@ $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 ## 5. AI Prompt Engineering & API Configuration
 
-The AI extraction uses Gemini's **Native Structured Outputs**.
+The core AI extraction uses Gemini's **Native Structured Outputs**. The Insights Engine routes through Groq for extreme speed, with a seamless fallback to Gemini.
+
+### `lib/ai-router.ts` (Multi-AI Routing & Edge Caching)
+We utilize a centralized AI Router (`lib/ai-router.ts`) to handle different tasks:
+- **Vision Tasks (Triage & Verification):** Always routed to Gemini 2.5 Flash for its advanced multimodal forensic capabilities.
+- **Text Analytics (City Insights):** Routed to Groq (`llama-3.3-70b-versatile`) for instant inference. Wrapped in a resilient `try/catch` block that automatically fails over to Gemini if Groq rate limits are hit.
+- **Quota Protection:** The `/api/insights` route utilizes Next.js edge caching (`export const revalidate = 3600;`) to aggressively cache the expensive insights generation, running the AI only once per hour.
 
 ### `responseSchema` Strategy (Zod to Gemini Object)
 Do NOT rely on natural language JSON parsing. Pass `responseMimeType: "application/json"` and define the schema directly in the config.
@@ -174,6 +180,8 @@ Below is the complete file tree of the CivicPulse project:
 .
 ├── app
 │   ├── api
+│   │   ├── insights
+│   │   │   └── route.ts
 │   │   ├── report
 │   │   │   ├── [id]/route.ts
 │   │   │   └── route.ts
@@ -197,6 +205,7 @@ Below is the complete file tree of the CivicPulse project:
 │   ├── SeverityBadge.tsx
 │   └── Toast.tsx
 ├── lib
+│   ├── ai-router.ts
 │   ├── gemini.ts
 │   ├── supabase.ts
 │   └── utils.ts
