@@ -171,9 +171,9 @@ export async function verifyRepairCompletion(
         contentParts.push({ type: "image_url", image_url: { url: `data:${originalMimeType};base64,${originalImageBase64}` } });
         contentParts.push({ type: "text", text: `Image B (Below) is the user's verification photo claiming it is fixed.` });
         contentParts.push({ type: "image_url", image_url: { url: `data:${verifyMimeType};base64,${verifyBuffer.toString("base64")}` } });
-        contentParts.push({ type: "text", text: `You must determine two things:\n1) Are Image A and Image B taken at the exact same physical location? (Check background structures, road textures, surrounding objects, landmarks, lighting angles).\n2) Is the issue shown in Image A visually resolved in Image B? (Look for evidence of repair work: fresh asphalt/concrete, new installations, cleaned areas, restored structures).\n\nBe strict — if the locations don't match, the verification is fraudulent regardless of whether the image shows a repaired area. \n\nCRITICAL: Respond with ONLY a raw JSON object. No markdown. No backticks: { "is_same_location": boolean, "is_resolved": boolean, "reasoning": "your reasoning" }` });
+        contentParts.push({ type: "text", text: `You must determine two things:\n1) Are Image A and Image B taken at the exact same physical location? (Check permanent background structures, road textures, buildings, and landmarks). IMPORTANT: Ignore temporary objects like parked cars, traffic, pedestrians, or weather changes. They can move.\n2) Is the issue shown in Image A visually resolved in Image B? (Look for evidence of repair work: fresh asphalt/concrete, new installations, cleaned areas, restored structures).\n\nBe strict — if the permanent locations don't match, the verification is fraudulent regardless of whether the image shows a repaired area. \n\nCRITICAL: Respond with ONLY a raw JSON object. No markdown. No backticks: { "is_same_location": boolean, "is_resolved": boolean, "reasoning": "Be highly specific: state exactly which permanent structures matched or failed to match (e.g. 'The cracked pavement pattern and yellow curb match perfectly, but the pothole is filled'). Do not be vague." }` });
       } else {
-        contentParts.push({ type: "text", text: `This image claims to show a repaired infrastructure issue (originally categorized as: "${reportCategory}" — "${reportTitle}").\n\nSince the original image is unavailable for comparison, focus on:\n1) Set is_same_location to true (cannot be determined without original image).\n2) Does this image show evidence that the described issue ("${reportDescription}") has been resolved? Look for signs of completed repair work.\n\nCRITICAL: Respond with ONLY a raw JSON object. No markdown. No backticks: { "is_same_location": boolean, "is_resolved": boolean, "reasoning": "your reasoning" }` });
+        contentParts.push({ type: "text", text: `This image claims to show a repaired infrastructure issue (originally categorized as: "${reportCategory}" — "${reportTitle}").\n\nSince the original image is unavailable for comparison, focus on:\n1) Set is_same_location to true (cannot be determined without original image).\n2) Does this image show evidence that the described issue ("${reportDescription}") has been resolved? Look for signs of completed repair work.\n\nCRITICAL: Respond with ONLY a raw JSON object. No markdown. No backticks: { "is_same_location": boolean, "is_resolved": boolean, "reasoning": "Provide specific details on what evidence of repair you see." }` });
         contentParts.push({ type: "image_url", image_url: { url: `data:${verifyMimeType};base64,${verifyBuffer.toString("base64")}` } });
       }
 
@@ -203,20 +203,20 @@ export async function verifyRepairCompletion(
         contentParts.push({ type: "text", text: "Image B (Below) is the user's verification photo claiming it is fixed." });
         contentParts.push({ type: "image_url", image_url: { url: `data:${verifyMimeType};base64,${verifyBuffer.toString("base64")}` } });
         contentParts.push({ type: "text", text: `You are a forensic city inspector for the "CivicPulse" verification platform. You must determine two things:
-1) Are Image A and Image B taken at the exact same physical location? (Check background structures, road textures, surrounding objects, landmarks, lighting angles).
+1) Are Image A and Image B taken at the exact same physical location? (Check permanent background structures, road textures, buildings, and landmarks). IMPORTANT: Ignore temporary objects like parked cars, traffic, pedestrians, or weather changes. They can move.
 2) Is the issue shown in Image A visually resolved in Image B? (Look for evidence of repair work: fresh asphalt/concrete, new installations, cleaned areas, restored structures).
 
-Be strict — if the locations don't match, the verification is fraudulent.
+Be strict — if the permanent locations don't match, the verification is fraudulent.
 
 CRITICAL: Respond with ONLY a raw JSON object. No markdown. No backticks:
-{"is_same_location": true/false, "is_resolved": true/false, "reasoning": "your detailed forensic explanation"}` });
+{"is_same_location": true/false, "is_resolved": true/false, "reasoning": "Be highly specific: state exactly which permanent structures matched or failed to match. Do not be vague."}` });
       } else {
         contentParts.push({ type: "text", text: `This image claims to show a repaired infrastructure issue (originally categorized as: "${reportCategory}" — "${reportTitle}").
 
 Since the original image is unavailable, set is_same_location to true. Does this image show evidence the issue "${reportDescription}" has been resolved?
 
 CRITICAL: Respond with ONLY a raw JSON object:
-{"is_same_location": true/false, "is_resolved": true/false, "reasoning": "your detailed forensic explanation"}` });
+{"is_same_location": true/false, "is_resolved": true/false, "reasoning": "Provide specific details on what evidence of repair you see."}` });
         contentParts.push({ type: "image_url", image_url: { url: `data:${verifyMimeType};base64,${verifyBuffer.toString("base64")}` } });
       }
 
