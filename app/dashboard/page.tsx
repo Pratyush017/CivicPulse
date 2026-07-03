@@ -456,8 +456,57 @@ export default function DashboardPage() {
         );
       }
 
+      // ---------------------------------------------
+      // Helper to compress image before upload
+      // ---------------------------------------------
+      const compressImage = async (file: File): Promise<Blob> => {
+        return new Promise((resolve, reject) => {
+          const img = new window.Image();
+          const reader = new FileReader();
+          
+          reader.onload = (e) => {
+            img.src = e.target?.result as string;
+          };
+          
+          img.onload = () => {
+            const canvas = document.createElement("canvas");
+            let width = img.width;
+            let height = img.height;
+            const MAX_SIZE = 1024;
+            
+            if (width > height) {
+              if (width > MAX_SIZE) {
+                height *= MAX_SIZE / width;
+                width = MAX_SIZE;
+              }
+            } else {
+              if (height > MAX_SIZE) {
+                width *= MAX_SIZE / height;
+                height = MAX_SIZE;
+              }
+            }
+            
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            ctx?.drawImage(img, 0, 0, width, height);
+            
+            canvas.toBlob((blob) => {
+              if (blob) resolve(blob);
+              else reject(new Error("Canvas toBlob failed"));
+            }, "image/jpeg", 0.7);
+          };
+          
+          img.onerror = () => reject(new Error("Image load failed"));
+          reader.readAsDataURL(file);
+        });
+      };
+
+      const compressedBlob = await compressImage(verifyFile);
+      const compressedFile = new File([compressedBlob], verifyFile.name, { type: "image/jpeg" });
+
       const formData = new FormData();
-      formData.append("image", verifyFile);
+      formData.append("image", compressedFile);
       formData.append("report_id", verifyingReport.id);
       formData.append("user_lat", String(position.coords.latitude));
       formData.append("user_lng", String(position.coords.longitude));
