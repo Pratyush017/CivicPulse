@@ -35,12 +35,6 @@ function getGroqClient() {
   return new Groq({ apiKey });
 }
 
-function getFreeTheAIClient() {
-  const apiKey = process.env.FREETHEAI_API_KEY;
-  if (!apiKey) return null;
-  // FreeTheAi uses the OpenAI SDK but overrides the baseURL
-  return new OpenAI({ apiKey, baseURL: "https://api.freetheai.xyz/v1" });
-}
 
 // ---------------------------------------------------------------------------
 // Task 1: Issue Triage → Gemini (2.5 Flash) → fallback Groq (Llama 4 Scout)
