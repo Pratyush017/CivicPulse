@@ -44,12 +44,12 @@ type MapStyleName = "dark" | "cyberpunk" | "satellite";
 
 const MAP_TILES = {
   dark: {
-    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    filter: "none"
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    filter: "invert(100%) hue-rotate(180deg) brightness(92%) contrast(95%) grayscale(35%)"
   },
   cyberpunk: {
-    url: "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-    filter: "invert(100%) hue-rotate(180deg) saturate(300%) contrast(150%) brightness(80%)"
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    filter: "invert(100%) hue-rotate(180deg) saturate(260%) contrast(140%) brightness(85%)"
   },
   satellite: {
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
@@ -61,6 +61,7 @@ export default function LeafletMap({ reports: allReports, viewMode = "active", f
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const currentTileUrlRef = useRef<string>(MAP_TILES.dark.url);
   const markersRef = useRef<{ [key: string]: L.Marker }>({});
   const heatLayerRef = useRef<any>(null); // Use any for heat layer type to avoid ts errors if incomplete types
   const markerClusterGroupRef = useRef<any>(null);
@@ -138,6 +139,11 @@ export default function LeafletMap({ reports: allReports, viewMode = "active", f
     tileLayerRef.current = L.tileLayer(MAP_TILES.dark.url, {
       maxZoom: 19,
     }).addTo(mapRef.current);
+    currentTileUrlRef.current = MAP_TILES.dark.url;
+    const initialTileContainer = tileLayerRef.current.getContainer();
+    if (initialTileContainer) {
+      initialTileContainer.style.filter = MAP_TILES.dark.filter;
+    }
 
     markerClusterGroupRef.current = (L as any).markerClusterGroup({
       spiderfyOnMaxZoom: true,
@@ -160,10 +166,14 @@ export default function LeafletMap({ reports: allReports, viewMode = "active", f
   // Update map style tiles and CSS filters
   useEffect(() => {
     if (tileLayerRef.current) {
-      tileLayerRef.current.setUrl(MAP_TILES[mapStyle].url);
+      const nextTile = MAP_TILES[mapStyle];
+      if (currentTileUrlRef.current !== nextTile.url) {
+        tileLayerRef.current.setUrl(nextTile.url);
+        currentTileUrlRef.current = nextTile.url;
+      }
       const container = tileLayerRef.current.getContainer();
       if (container) {
-        container.style.filter = MAP_TILES[mapStyle].filter;
+        container.style.filter = nextTile.filter;
         container.style.transition = "filter 0.8s ease";
       }
     }
